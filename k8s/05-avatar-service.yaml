@@ -1,3 +1,25 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: avatar-service-config
+  namespace: student-news
+data:
+  PORT: "8090"
+  UPLOAD_DIR: "/data/avatars"
+  MAX_BYTES: "2097152"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: avatar-data
+  namespace: student-news
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -7,6 +29,8 @@ metadata:
     app: avatar-service
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: avatar-service
@@ -15,18 +39,55 @@ spec:
       labels:
         app: avatar-service
     spec:
+      securityContext:
+        fsGroup: 10001
       containers:
         - name: avatar-service
           image: avatar-service:1.0
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8090
+          envFrom:
+            - configMapRef:
+                name: avatar-service-config
+          volumeMounts:
+            - name: avatar-storage
+              mountPath: /data/avatars
+          startupProbe:
+            tcpSocket:
+              port: 8090
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8090
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: 8090
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001
             runAsGroup: 10001
             allowPrivilegeEscalation: false
-
+      volumes:
+        - name: avatar-storage
+          persistentVolumeClaim:
+            claimName: avatar-data
 ---
 apiVersion: v1
 kind: Service
